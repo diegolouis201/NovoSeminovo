@@ -1,3 +1,34 @@
+# Opções globais: Cloudflare na frente (DEPLOY.md, "Cloudflare").
+# Com o Cloudflare ligado, quem conecta aqui é um servidor do Cloudflare, e o
+# IP do visitante vem no cabeçalho CF-Connecting-IP. Esse cabeçalho só é
+# aceito quando a conexão vem das faixas OFICIAIS do Cloudflare
+# (https://www.cloudflare.com/ips-v4 e /ips-v6, conferidas em 29/11/2026);
+# de qualquer outro endereço vale o IP da conexão, então ninguém escolhe o
+# próprio IP mandando o cabeçalho direto para o servidor. Sem Cloudflare
+# (antes da troca de DNS ou depois de voltar atrás) nada muda.
+# - Uma linha só: o Caddy ignora "ranges" em bloco e só guarda a ÚLTIMA linha
+#   de trusted_proxies (conferido no Caddy 2.11.9). O teste
+#   scripts/caddy-cloudflare.test.mjs confere a lista inteira.
+# - Não usar X-Forwarded-For como fonte: o Cloudflare acrescenta o visitante
+#   ao valor que o próprio visitante mandou, então o primeiro dá para forjar.
+# - Lista mudou no site do Cloudflare? Atualizar aqui e no teste.
+{
+	servers {
+		trusted_proxies static 173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32
+		client_ip_headers CF-Connecting-IP
+	}
+}
+
+# IP do visitante para o site, a API e o Hub: UM valor só em X-Forwarded-For
+# ({client_ip} = CF-Connecting-IP vindo do Cloudflare, ou o IP da conexão).
+# A API e o site leem esse cabeçalho (apps/api/src/common/client-ip.ts,
+# apps/web/lib/visitante/ip.ts). CF-Connecting-IP não segue adiante, para
+# nenhum código futuro confiar nele sem passar por aqui.
+(ip_do_visitante) {
+	header_up X-Forwarded-For {client_ip}
+	header_up -CF-Connecting-IP
+}
+
 {$DOMAIN} {
 	# HSTS, nosniff, anti-clickjacking e política de referrer — Caddy já
 	# emite HTTPS automático e redireciona HTTP→HTTPS sozinho, isso aqui é
@@ -8,7 +39,9 @@
 		X-Frame-Options "DENY"
 		Referrer-Policy "strict-origin-when-cross-origin"
 	}
-	reverse_proxy web:3000
+	reverse_proxy web:3000 {
+		import ip_do_visitante
+	}
 }
 
 # Quem digita "www" vai para o domínio principal (auditoria de SEO de
@@ -30,7 +63,9 @@ api.{$DOMAIN} {
 	}
 	# WebSocket do chat (Socket.IO, ver ConversationsGateway) passa por aqui
 	# sem configuração extra — o Caddy detecta o cabeçalho Upgrade sozinho.
-	reverse_proxy api:4000
+	reverse_proxy api:4000 {
+		import ip_do_visitante
+	}
 }
 
 hub.{$DOMAIN} {
@@ -43,5 +78,7 @@ hub.{$DOMAIN} {
 		Referrer-Policy "same-origin"
 		X-Robots-Tag "noindex, nofollow"
 	}
-	reverse_proxy hub:3100
+	reverse_proxy hub:3100 {
+		import ip_do_visitante
+	}
 }

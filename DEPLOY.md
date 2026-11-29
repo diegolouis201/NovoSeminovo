@@ -799,6 +799,271 @@ Por que não bloquear no `robots.txt`: o PDF e o link respondem com
 `robots.txt` bloqueasse, o Google não leria esse aviso e poderia listar o
 endereço (sem conteúdo) só por achá-lo em algum link.
 
+## Cloudflare
+
+Preparado em 29/11/2026 (cópia em `entregas/cloudflare/passo-a-passo.md`, pasta fora do git).
+
+**Para que serve:** o Cloudflare fica entre o visitante e o nosso servidor.
+Ataque de volume (milhares de acessos falsos para derrubar o site) bate no
+Cloudflare, não no servidor. O site, a API, o Hub e o chat continuam iguais.
+O e-mail (Locaweb e Resend) **não** passa pelo Cloudflare: só muda quem
+responde "onde fica o domínio".
+
+**Não há janela de quebra:** o ajuste do servidor funciona antes e depois da
+troca. Durante a troca, metade da internet ainda vai direto ao servidor e a
+outra metade passa pelo Cloudflare, e as duas formas funcionam.
+
+**Faça na ordem.** Nos passos 4 e 6 você me manda prints e **espera meu ok**
+antes de continuar.
+
+### Como fica o certificado (cadeado do navegador)
+
+Continua o mesmo de hoje: o servidor (Caddy) renova sozinho o certificado
+gratuito do Let's Encrypt. Entre o Cloudflare e o servidor a conexão também é
+criptografada e conferida (modo **Full (strict)**). Nada para você instalar.
+
+Por que essa escolha (e não o "Origin Certificate" do Cloudflare): o Origin
+Certificate exigiria copiar dois blocos de texto secretos para o servidor e
+ligar uma chave no dia exato da troca, e ele **só funciona com o Cloudflare
+ligado** — se um dia for preciso voltar atrás, o site ficaria com erro de
+certificado até alguém desfazer no servidor. Com o Let's Encrypt, o servidor
+funciona igual com ou sem Cloudflare. Para a renovação passar pelo
+Cloudflare, a única regra é deixar **"Always Use HTTPS" DESLIGADO** no
+Cloudflare (o próprio servidor já manda todo acesso `http://` para
+`https://`, menos o endereço que o Let's Encrypt usa para conferir o domínio,
+`/.well-known/acme-challenge/`). Assim não precisa de nenhuma regra de
+exceção no painel.
+
+---
+
+### Passo 1 — Publicar o ajuste no servidor (antes de tudo)
+
+Pode ser feito hoje, antes de criar a conta. O site "pisca" por uns segundos.
+No PowerShell do Windows, entre no servidor (`ssh root@177.153.68.113`) e cole:
+
+```sh
+cd ~/NovoSeminovo && git pull origin claude/vehicle-marketplace-platform-lmif9s && docker compose up -d --no-deps caddy && sleep 8 && docker compose exec caddy caddy version && curl -sI https://novoseminovo.com.br | head -1
+```
+
+Certo: aparece `v2.11.9` e depois `HTTP/2 200`. Se aparecer erro, me mande o
+print e rode `docker compose logs --tail=40 caddy`.
+
+(O que mudou: o servidor passa a aceitar o IP do visitante informado pelo
+Cloudflare, mas só quando o acesso vem dos endereços oficiais do Cloudflare.
+Sem isso, depois da troca, o limite de acessos por pessoa contaria todo
+mundo junto.)
+
+### Passo 2 — Criar a conta no Cloudflare (com verificação em duas etapas)
+
+1. Abra https://dash.cloudflare.com/sign-up e crie a conta com o e-mail
+   `diego.louis@novoseminovo.com.br` e uma senha forte (guarde no seu
+   gerenciador de senhas).
+2. Confirme o e-mail que o Cloudflare manda.
+3. Ligue a verificação em duas etapas: clique no bonequinho no canto superior
+   direito → **Profile** (Perfil) → **Authentication** (Autenticação) →
+   **Two-Factor Authentication** → **Mobile App Authentication** → leia o QR
+   code com o Google Authenticator (ou Microsoft Authenticator) → digite o
+   código de 6 números.
+4. **Guarde os códigos de recuperação** que aparecem (imprima ou salve num
+   lugar seguro fora do computador). Sem eles e sem o celular, não dá para
+   entrar na conta.
+
+### Passo 3 — Adicionar o domínio no plano grátis
+
+1. Na página inicial do painel: **Add a domain** (Adicionar domínio) ou
+   **Onboard a domain**.
+2. Digite `novoseminovo.com.br` (sem www).
+3. Escolha **Quick scan for DNS records** (procurar os registros
+   automaticamente) → **Continue**.
+4. Se perguntar sobre **robôs de IA** ("Block AI training bots" / "AI
+   Crawl Control" / "Manage your robots.txt"): escolha **não bloquear** /
+   **Do not block** e deixe o robots.txt **sem gerenciamento** do Cloudflare.
+   O site tem `/llms.txt` e quer ser lido por buscadores e IAs; o Cloudflare
+   mexeria no nosso robots.txt.
+5. Escolha o plano **Free** ($0) → **Continue**.
+6. Vai aparecer a lista de registros DNS. **Não clique em continuar ainda.**
+
+### Passo 4 — Conferir a lista de registros (me mande os prints)
+
+O Cloudflare tenta adivinhar os registros e **pode esquecer algum**. Por
+isso, compare com a lista de hoje, que está na **Locaweb** (o painel da
+Locaweb é quem responde pelo domínio hoje).
+
+Mande-me **três prints**:
+
+1. A lista inteira do Cloudflare (role a página; pode ser mais de um print).
+2. A lista da Locaweb: painel da Locaweb → **Domínios** (ou "Registro de
+   Domínio / DNS") → `novoseminovo.com.br` → **DNS** / **Editar zona**.
+3. Os servidores DNS atuais no Registro.br: https://registro.br → **Entrar**
+   → clique em `novoseminovo.com.br` → seção **DNS** (aparecem 2 ou 3 nomes,
+   provavelmente terminando em `locaweb.com.br`). **Anote esses nomes**: são
+   o caminho de volta. Se nessa tela aparecer **DNSSEC** ligado (com
+   "chaves" ou "DS"), me avise antes de qualquer coisa.
+
+Como cada registro deve ficar no Cloudflare (a nuvem **laranja** = passa pelo
+Cloudflare; **cinza** = "DNS only", vai direto):
+
+| Nome | Tipo | Aponta para | Nuvem |
+|---|---|---|---|
+| `novoseminovo.com.br` (aparece como `@` ou o domínio) | A | `177.153.68.113` | **laranja** |
+| `www` | A ou CNAME | `177.153.68.113` ou `novoseminovo.com.br` | **laranja** |
+| `api` | A | `177.153.68.113` | **laranja** |
+| `hub` | A | `177.153.68.113` | **laranja** |
+| `@` | MX | servidores da Locaweb (algo como `mx.a.locaweb.com.br`, `mx.b.locaweb.com.br`) | (MX não tem nuvem) |
+| `mail`, `smtp`, `pop`, `imap`, `webmail`, `autodiscover`, `autoconfig`, `ftp` (os que existirem) | A ou CNAME | Locaweb | **cinza** |
+| `@` | TXT `v=spf1 ...` (SPF) | — | (TXT não tem nuvem) |
+| `_dmarc` | TXT `v=DMARC1 ...` | — | — |
+| `resend._domainkey` | TXT (DKIM do Resend, começa com `p=`) | — | — |
+| `send` | MX e TXT (`v=spf1 include:amazonses.com ...`) | Resend | — |
+| `rsend` | CNAME | Resend | **cinza** |
+| outros `..._domainkey` (DKIM da Locaweb, se houver) | TXT ou CNAME | — | **cinza** se for CNAME |
+| `@` | TXT `google-site-verification=...` | — | — (sem ele o Search Console do Hub perde a verificação) |
+| `@` | TXT `facebook-domain-verification=...`, `openai-domain-verification=...` ou outras verificações | — | — |
+| `@` | CAA (se houver) | precisa incluir `letsencrypt.org` | — |
+
+Regras:
+
+- Só **`@`, `www`, `api` e `hub`** ficam laranja. Qualquer outro A/CNAME
+  fica **cinza** — principalmente tudo de e-mail e o `rsend` do Resend
+  (o Cloudflare costuma deixar CNAME laranja por conta própria: confira).
+- Registro A/AAAA de `@`, `www`, `api` ou `hub` apontando para **outro**
+  endereço que não `177.153.68.113` (ex.: sobra do WordPress antigo): me
+  avise, não apague sozinho.
+- Faltou no Cloudflare algo que está na Locaweb: **Add record** e copie
+  igual (tipo, nome, conteúdo e prioridade do MX).
+
+Quando eu der o ok, clique em **Continue**. O Cloudflare mostra **dois nomes
+de servidor** (algo como `xxxx.ns.cloudflare.com` e `yyyy.ns.cloudflare.com`).
+Deixe essa tela aberta.
+
+### Passo 5 — Configurações do Cloudflare (antes de trocar os servidores)
+
+No painel do Cloudflare, dentro de `novoseminovo.com.br` (menu da esquerda):
+
+1. **SSL/TLS → Overview** (Visão geral) → **Configure** → **Custom SSL/TLS**
+   → **Full (strict)** → **Save**.
+2. **SSL/TLS → Edge Certificates** (Certificados de borda):
+   - **Always Use HTTPS**: **DESLIGADO** (o servidor já faz isso; ligado,
+     pode atrapalhar o certificado de endereço novo).
+   - **HTTP Strict Transport Security (HSTS)**: não mexer (o servidor já
+     manda).
+   - **Minimum TLS Version**: **TLS 1.2**.
+   - **Automatic HTTPS Rewrites**: **ligado** (pode deixar).
+3. **Security → Bots** (Segurança → Bots): **Bot Fight Mode** **DESLIGADO**.
+   Ligado, ele bloqueia os avisos automáticos da Meta (leads), do Stripe
+   (pagamentos) e o robô do catálogo da Meta.
+4. **Speed → Optimization** (Velocidade → Otimização) → **Content
+   Optimization**: **Rocket Loader** **DESLIGADO** (quebraria os scripts do
+   site).
+5. **Scrape Shield** (em **Security** ou **Content Protection**, conforme o
+   painel): **Email Address Obfuscation** **DESLIGADO**.
+6. **Caching → Cache Rules** (Regras de cache) → **Create rule**:
+   - Nome: `Não guardar Hub e API`
+   - "When incoming requests match…" → **Custom filter expression**:
+     campo **Hostname**, operador **equals**, valor `api.novoseminovo.com.br`
+     → **Or** → **Hostname** **equals** `hub.novoseminovo.com.br`
+   - **Cache eligibility**: **Bypass cache** → **Deploy**.
+7. **Caching → Configuration**: **Browser Cache TTL** = **Respect Existing
+   Headers**.
+8. **Network** (Rede): **WebSockets** **ligado** (o chat usa).
+9. **Always Online**: opcional (pode deixar desligado).
+10. Não ligue o **"I'm Under Attack Mode"** a não ser durante um ataque (ele
+    trava webhooks e o app).
+
+### Passo 6 — Trocar os servidores DNS no Registro.br
+
+Só depois do meu ok nos prints e com o Passo 1 feito.
+
+1. https://registro.br → **Entrar** → clique em `novoseminovo.com.br`.
+2. Na seção **DNS**, clique em **Alterar servidores DNS**.
+3. Apague os nomes que estão lá (você já anotou no Passo 4) e cole os **dois
+   nomes do Cloudflare**, um em cada campo (**Servidor 1** e **Servidor 2**).
+   Sem espaço no começo ou no fim.
+4. **Salvar alterações**.
+5. Volte ao Cloudflare e clique em **Check nameservers now** (Verificar
+   agora).
+
+Quanto esperar: normalmente de **1 a 4 horas**; em casos raros até 24–48 h.
+O Cloudflare manda um e-mail "**… is now active on a Cloudflare Free plan**".
+Nesse meio-tempo o site continua no ar. **Não apague nada na Locaweb**: a
+zona de lá é o caminho de volta.
+
+### Passo 7 — Conferir depois do e-mail "active"
+
+Abra em uma janela anônima (Ctrl+Shift+N no Chrome):
+
+- [ ] https://novoseminovo.com.br abre com cadeado.
+- [ ] https://www.novoseminovo.com.br vai para o endereço sem www.
+- [ ] https://novoseminovo.com.br/cdn-cgi/trace mostra uma linha `ip=` com o
+      seu IP e `colo=GRU` (ou outra cidade): prova que passa pelo Cloudflare.
+- [ ] https://hub.novoseminovo.com.br: entrar e abrir algumas telas.
+- [ ] https://api.novoseminovo.com.br/health responde.
+- [ ] **Chat**: abra um anúncio, mande mensagem e responda pelo painel; a
+      resposta aparece sem recarregar a página.
+- [ ] **Login, cadastro de anúncio com foto** (foto chega normal).
+- [ ] **E-mail**: mande um e-mail do Gmail para `contato@novoseminovo.com.br`
+      e responda de volta; peça "esqueci a senha" no site (chega pelo Resend).
+- [ ] **Lead da Meta**: developers.facebook.com/tools/lead-ads-testing →
+      página → formulário → **Criar lead** → aparece no Hub em segundos.
+- [ ] **Stripe**: dashboard.stripe.com → **Desenvolvedores → Webhooks** → o
+      endpoint `https://api.novoseminovo.com.br/webhooks/stripe` sem erros
+      novos (ou "Enviar evento de teste").
+- [ ] **Catálogo da Meta**: https://api.novoseminovo.com.br/feeds/meta/veiculos.xml
+      e `.../imoveis.xml` abrem; no Gerenciador de Comércio, a próxima
+      leitura do feed sem erro.
+- [ ] **PDF**: https://novoseminovo.com.br/apresentacao-empresas.pdf abre.
+- [ ] **Limite por visitante**: no PowerShell do Windows, cole
+      ```powershell
+      1..130 | ForEach-Object { try { (Invoke-WebRequest -UseBasicParsing -Method Head "https://api.novoseminovo.com.br/listings").StatusCode } catch { [int]$_.Exception.Response.StatusCode } } | Group-Object | Select-Object Name,Count
+      ```
+      Certo: uns 120 `200` e o resto `429` (bloqueou **só você**). Logo em
+      seguida, no **celular com o Wi-Fi desligado** (4G), o site abre
+      normal. Depois de 1 minuto o seu computador volta ao normal.
+- [ ] No servidor, nada de erro novo:
+      `cd ~/NovoSeminovo && docker compose logs --since 1h caddy | grep -i error | tail -5`
+
+Em 30 a 60 dias o Caddy renova o certificado sozinho, agora passando pelo
+Cloudflare. Para ver a validade do certificado do servidor (deve ser sempre
+mais de 20 dias à frente):
+
+```sh
+echo | openssl s_client -connect 127.0.0.1:443 -servername novoseminovo.com.br 2>/dev/null | openssl x509 -noout -enddate
+```
+
+### Limites do plano grátis (bom saber)
+
+- **Envio de arquivo até 100 MB por vez.** Fotos (até 12 MB) e PDFs passam.
+  O **vídeo do marketing no Hub** hoje aceita até 150 MB: vídeo acima de
+  100 MB vai dar erro — comprima para menos de 100 MB antes de enviar.
+- **Resposta em até 100 segundos.** Nada do site demora isso hoje; se uma
+  tela pesada do Hub der "erro 524", me avise.
+
+### Se der problema: como voltar atrás
+
+- **Rápido (minutos), sem mexer no Registro.br:** no Cloudflare, **DNS →
+  Records**, clique na nuvem laranja de `@`, `www`, `api` e `hub` para ficar
+  **cinza** (DNS only) e salve. Em até 5 minutos o tráfego vai direto ao
+  servidor, como antes. O servidor funciona igual nos dois modos.
+- **Completo:** no Registro.br, **Alterar servidores DNS** → recoloque os
+  nomes antigos anotados no Passo 4 (provavelmente os da Locaweb) →
+  **Salvar**. Leva de 1 a 24 horas, e funciona porque a zona da Locaweb
+  continua lá intacta.
+- **Erro 526 no navegador** (certificado do servidor vencido ou inválido):
+  deixe `@`, `www`, `api` e `hub` cinza por 10 minutos (o Caddy renova
+  direto), confira com o comando do `openssl` acima e volte para laranja.
+
+### Depois (opcional, com cuidado)
+
+- **Esconder o servidor**: fechar as portas 80 e 443 da VPS para quem não for
+  o Cloudflare, para ninguém atacar o IP direto. Exige cuidado: o Docker
+  ignora o firewall comum (ufw), um erro deixa o site fora do ar e, se um
+  dia for preciso voltar atrás (nuvem cinza), as portas precisam ser
+  reabertas antes. Não faça sozinho: me peça e eu preparo e testo os
+  comandos. O IP atual pode já estar em históricos públicos; o ganho é
+  parcial.
+- **DNSSEC**: no Cloudflare, **DNS → Settings → Enable DNSSEC**, e copiar o
+  registro DS para o Registro.br. Só depois de uma semana estável.
+
 ## Manutenção
 
 - **Atualizar depois de um novo commit**: `git pull && docker compose up --build -d`.

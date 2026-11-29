@@ -71,7 +71,13 @@ jobs:
         run: pnpm --filter @novoseminovo/web test
       - name: Testes do CRM (repositório no computador do Diego)
         run: node --test crm-pacote/scripts/*.test.mjs
-      - name: Testes dos scripts do servidor (backup e poda do Google Drive, com rclone/docker falsos)
+      - name: Binário do Caddy (mesma versão do docker-compose.yml) para o teste do Caddyfile
+        run: |
+          docker create --name caddy-bin caddy:2.11.9
+          docker cp caddy-bin:/usr/bin/caddy "$RUNNER_TEMP/caddy"
+          docker rm caddy-bin
+          echo "CADDY_BIN=$RUNNER_TEMP/caddy" >> "$GITHUB_ENV"
+      - name: Testes dos scripts do servidor (backup, poda do Google Drive e Caddyfile com Cloudflare)
         run: node --test scripts/*.test.mjs
       - name: Tipos (API, site e Hub)
         run: |

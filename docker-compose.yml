@@ -189,7 +189,9 @@ services:
       - ./secrets:/run/secrets:ro
 
   caddy:
-    image: caddy:2
+    # Versão fixa: o Caddyfile usa trusted_proxies/client_ip_headers (Cloudflare)
+    # e foi testado nesta versão (scripts/caddy-cloudflare.test.mjs).
+    image: caddy:2.11.9
     restart: unless-stopped
     ports:
       - "80:80"
