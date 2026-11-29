@@ -1,5 +1,7 @@
 import { BadRequestException, Injectable, Logger, NotFoundException, Optional, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
 import {
+  MARKETING_VIDEO_TOO_BIG,
+  marketingVideoTooBig,
   MktBoostRulesSchema,
   MktBoostSchema,
   MktProspectImportSchema,
@@ -300,7 +302,7 @@ export class MarketingHubService implements OnModuleInit, OnModuleDestroy {
   // antivírus. Publicação de vídeo é à mão (o Hub guarda e mostra).
   async salvarVideo(buffer: Buffer, nome: string): Promise<string> {
     if (buffer.length < 12 || buffer.toString("ascii", 4, 8) !== "ftyp") throw new BadRequestException("Envie um vídeo MP4.");
-    if (buffer.length > 150_000_000) throw new BadRequestException("O vídeo precisa ter até 150 MB.");
+    if (marketingVideoTooBig(buffer.length)) throw new BadRequestException(MARKETING_VIDEO_TOO_BIG);
     await assertNoMalware(buffer);
     return getPhotoStorage().save(buffer, `${nome.replace(/\.[^.]*$/, "").slice(0, 80)}.mp4`, "video/mp4");
   }

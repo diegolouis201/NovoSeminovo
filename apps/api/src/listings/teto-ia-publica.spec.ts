@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { ServiceUnavailableException } from "@nestjs/common";
 import { AiService } from "./ai.service";
 import { publicAiBudget } from "../operations/public-ai-budget";
+import { aiContext } from "../operations/ai-usage";
 
 // Teto diário de IA das páginas públicas (R$ 20/dia): batido o teto, cada
 // recurso do anúncio usa o caminho sem IA e o modelo nunca é chamado.
@@ -55,13 +56,23 @@ describe("Teto de IA pública batido: recursos do anúncio sem chamar a IA", () 
     assert.equal(fake.calls.length, 0);
   });
 
-  test("organizar fotos: null (fotos ficam como estão); placa: lista vazia", async () => {
+  test("organizar fotos: null (fotos ficam como estão), sem IA", async () => {
     const fake = fakeClient();
     const service = serviceWith(fake.client);
     assert.equal(await service.classifyVehiclePhotos([photo]), null);
     assert.equal(await service.classifyPropertyPhotos([photo]), null);
-    assert.deepEqual(await service.findLicensePlates(photo.buffer, photo.mimeType), []);
     assert.equal(fake.calls.length, 0);
+  });
+
+  test("borrar placa fica FORA do teto (decisão do Diego): a IA é chamada mesmo com o teto batido", async () => {
+    const fake = fakeClient(() => ({ content: [{ type: "tool_use", name: "localizar_placas", input: { plates: [{ x: 1, y: 2, width: 3, height: 4 }] } }] }));
+    let feature: string | undefined;
+    const client = { messages: { create: async (call: unknown) => ((feature = aiContext.getStore()?.feature), fake.client.messages.create(call)) } };
+    const boxes = await serviceWith(client).findLicensePlates(photo.buffer, photo.mimeType);
+    assert.deepEqual(boxes, [{ x: 1, y: 2, width: 3, height: 4 }]);
+    assert.equal(fake.calls.length, 1);
+    // Custo registrado com etiqueta própria, que não entra na soma do teto público.
+    assert.equal(feature, "seguranca:placa");
   });
 
   for (const [name, call] of [

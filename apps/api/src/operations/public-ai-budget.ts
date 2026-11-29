@@ -7,9 +7,10 @@ import { brtDay, brtDayStart } from "./brt";
 // com conta comum: comprador, anunciante, loja) consegue disparar sem pagar
 // pela chamada: assistente do site e do WhatsApp, assistente da loja, carro e
 // imóvel ideal, vitrine, rascunho/importação de anúncio, CRLV, organizar
-// fotos, placa, Arquiteto (texto e imagem) e moderação automática do que o
-// visitante publica. Agentes da operação, vendedores IA e o assistente do
-// admin ficam fora (têm teto próprio ou são da equipe).
+// fotos e Arquiteto (texto e imagem). Agentes da operação, vendedores IA e o
+// assistente do admin ficam fora (têm teto próprio ou são da equipe), assim
+// como os usos de segurança — moderação automática e borrar placa — que
+// nunca param (runAsSecurityAi em ai-usage.ts, etiqueta "seguranca:...").
 //
 // Como funciona: cada chamada pública roda dentro de publicAiBudget.run(),
 // que marca a chamada como "publico:<uso>" (o custo vai para agent_runs com
@@ -43,7 +44,6 @@ const RESERVE_BRL: Record<string, number> = {
   "assistente-loja": 0.6,
   arquiteto: 1.5,
   "organizar-fotos": 1,
-  "moderacao-anuncio": 0.5,
 };
 const DEFAULT_RESERVE_BRL = 0.3;
 

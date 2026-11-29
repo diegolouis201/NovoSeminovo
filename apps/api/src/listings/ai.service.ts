@@ -9,7 +9,7 @@ import type {
   PropertyProfileInput,
   VehicleProfileInput,
 } from "@novoseminovo/shared-types";
-import { trackedAnthropic } from "../operations/ai-usage";
+import { runAsSecurityAi, trackedAnthropic } from "../operations/ai-usage";
 import { publicAiBudget, publicAiUnavailableMessage } from "../operations/public-ai-budget";
 import type { PageData } from "./listing-import";
 import { insideTag } from "../common/untrusted";
@@ -894,10 +894,10 @@ Use a ferramenta "destacar_anuncios".`,
   // Foto de carro antes de salvar (ver ListingsService.addPhotos): devolve
   // onde estão as placas pra serem borradas. Nunca lança — se a IA falhar, a
   // foto sobe como veio (o dono ainda pode trocar), e o erro fica no log.
-  // IA pública parada por hoje: lista vazia (a foto sobe como veio, igual a
-  // quando a IA falha).
+  // Segurança (privacidade do dono): FORA do teto de IA pública — a placa é
+  // sempre borrada, mesmo com o teto batido (decisão do Diego, 29/11/2026).
   async findLicensePlates(image: Buffer, mimeType: string): Promise<PlateBox[]> {
-    return publicAiBudget.run("placa", () => this.findLicensePlatesNow(image, mimeType), () => []);
+    return runAsSecurityAi("placa", () => this.findLicensePlatesNow(image, mimeType));
   }
 
   private async findLicensePlatesNow(image: Buffer, mimeType: string): Promise<PlateBox[]> {

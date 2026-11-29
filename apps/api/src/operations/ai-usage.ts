@@ -38,6 +38,15 @@ export function costUsd(model: string, usage: AiUsage): number {
 // aiContext.run({ feature: "agente:comercial", taskId }) e cada chamada fica
 // ligada à tarefa; o resto usa o nome do cliente (ex.: "assistentes").
 export type AiCallContext = { feature: string; taskId?: string };
+
+// Usos de segurança do site (moderação automática, borrar placa): disparados
+// pelo que o visitante publica, mas FORA do teto de IA pública (decisão do
+// Diego, 29/11/2026) — nunca são bloqueados; o custo fica registrado com
+// este prefixo e aparece no painel da operação.
+export const SECURITY_AI_PREFIX = "seguranca:";
+export function runAsSecurityAi<T>(use: string, call: () => Promise<T>): Promise<T> {
+  return aiContext.run({ feature: `${SECURITY_AI_PREFIX}${use}` }, call);
+}
 export const aiContext = new AsyncLocalStorage<AiCallContext>();
 
 // costUsd: preço fechado por chamada (ex.: imagem do Gemini), em vez de tokens × tabela.

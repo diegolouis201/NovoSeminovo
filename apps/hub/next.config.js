@@ -10,8 +10,9 @@ const nextConfig = {
   // Otimizador de imagem (/_next/image) desligado: não usamos next/image e o
   // Next 14 tem falhas críticas nele só corrigidas no Next 15.
   images: { unoptimized: true },
-  // Imagens e vídeos do marketing sobem por Server Action (vídeo até 150 MB).
-  experimental: { externalDir: true, serverActions: { bodySizeLimit: "160mb" } },
+  // Imagens e vídeos do marketing sobem por Server Action (vídeo até 95 MB,
+  // MARKETING_VIDEO_MAX_BYTES; o Cloudflare grátis corta acima de 100 MB).
+  experimental: { externalDir: true, serverActions: { bodySizeLimit: "100mb" } },
   async headers() {
     return [
       {

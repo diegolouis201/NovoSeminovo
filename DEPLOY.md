@@ -802,17 +802,19 @@ endereço (sem conteúdo) só por achá-lo em algum link.
 ## Teto diário de IA nas páginas públicas (29/11/2026)
 
 O que o visitante usa de graça com IA (assistente do site e do WhatsApp,
-assistente da loja, carro/imóvel ideal, vitrine, recursos de anunciar,
-Arquiteto e a moderação automática do que ele publica) tem um teto de
+assistente da loja, carro/imóvel ideal, vitrine, recursos de anunciar e
+Arquiteto) tem um teto de
 **R$ 20 por dia** (estimativa). Batido o teto, o site continua no ar sem IA
-até a meia-noite (horário de Brasília). Você recebe um aviso (sino do site e
+até a meia-noite (horário de Brasília). Borrar placa e a moderação
+automática nunca param (são segurança; o custo aparece no mesmo painel). Você recebe um aviso (sino do site e
 e-mail) ao passar de 80% e outro ao bater 100%. O gasto de hoje e dos últimos
 7 dias fica em **novoseminovo.com.br/admin/operacao** (seção "Gasto com IA").
 
-**1. Deploy (uma vez).** Não muda o banco. No servidor:
+**1. Deploy (uma vez).** Não muda o banco. Este mesmo deploy leva o novo
+limite de 95 MB do vídeo do marketing (por isso monta também o `hub`). No servidor:
 
 ```sh
-cd ~/NovoSeminovo && git pull origin claude/vehicle-marketplace-platform-lmif9s && nohup sh -c 'docker compose build api && docker compose build web && docker compose up -d && docker image prune -f && docker builder prune -f --filter until=48h && echo PRONTO-OK' > ~/deploy.log 2>&1 &
+cd ~/NovoSeminovo && git pull origin claude/vehicle-marketplace-platform-lmif9s && nohup sh -c 'docker compose build api && docker compose build web && docker compose build hub && docker compose up -d && docker image prune -f && docker builder prune -f --filter until=48h && echo PRONTO-OK' > ~/deploy.log 2>&1 &
 ```
 
 Espere `PRONTO-OK` em `tail ~/deploy.log`.
@@ -1066,8 +1068,8 @@ echo | openssl s_client -connect 127.0.0.1:443 -servername novoseminovo.com.br 2
 ### Limites do plano grátis (bom saber)
 
 - **Envio de arquivo até 100 MB por vez.** Fotos (até 12 MB) e PDFs passam.
-  O **vídeo do marketing no Hub** hoje aceita até 150 MB: vídeo acima de
-  100 MB vai dar erro — comprima para menos de 100 MB antes de enviar.
+  O **vídeo do marketing no Hub** aceita até 95 MB (desde 29/11/2026): acima
+  disso o Hub avisa para comprimir o vídeo antes de enviar.
 - **Resposta em até 100 segundos.** Nada do site demora isso hoje; se uma
   tela pesada do Hub der "erro 524", me avise.
 

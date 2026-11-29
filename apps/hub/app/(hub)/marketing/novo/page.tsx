@@ -44,7 +44,7 @@ export default async function Novo() {
             <input id="hashtags" name="hashtags" maxLength={1000} className="input" placeholder="#carros #imoveis #novoseminovo" />
           </div>
           <div className="sm:col-span-2">
-            <label className="label" htmlFor="imagens">Imagens ou vídeo (JPEG/PNG até 8 MB; MP4 até 150 MB; até 10 arquivos)</label>
+            <label className="label" htmlFor="imagens">Imagens ou vídeo (JPEG/PNG até 8 MB; MP4 até 95 MB — se passar, comprima o vídeo; até 10 arquivos)</label>
             <input id="imagens" name="imagens" type="file" multiple accept="image/jpeg,image/png,image/webp,video/mp4" className="input" />
           </div>
           <div className="sm:col-span-2">

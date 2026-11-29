@@ -2468,10 +2468,11 @@ export const OPS_FEATURE_LABELS: Record<string, string> = {
   "publico:importar-anuncio": "Público: importar anúncio de outro site",
   "publico:crlv": "Público: leitura do CRLV",
   "publico:organizar-fotos": "Público: organizar fotos",
-  "publico:placa": "Público: borrar placa",
   "publico:arquiteto": "Público: Arquiteto",
-  "publico:moderacao-anuncio": "Público: moderação de anúncio",
-  "publico:moderacao-avaliacao": "Público: moderação de avaliação",
+  // Segurança do site: fora do teto público, nunca bloqueados.
+  "seguranca:placa": "Segurança: borrar placa",
+  "seguranca:moderacao-anuncio": "Segurança: moderação de anúncio",
+  "seguranca:moderacao-avaliacao": "Segurança: moderação de avaliação",
 };
 // Indicadores que podem virar meta (calculados pelo painel geral).
 export const OPS_GOAL_METRICS: Record<string, string> = {
@@ -3183,6 +3184,14 @@ export const MktProspectImportSchema = z.array(
   }),
 ).max(3000);
 export const MktReviseInputSchema = MktContentInputSchema.partial().extend({ resposta: z.string().trim().max(2000).optional() });
+// Vídeo do marketing (reels): até 95 MB. O Cloudflare grátis corta envio
+// acima de 100 MB com erro genérico; 95 MB deixa folga para o envio todo.
+export const MARKETING_VIDEO_MAX_BYTES = 95_000_000;
+export const MARKETING_VIDEO_TOO_BIG =
+  "O vídeo passa de 95 MB. Comprima o vídeo (por exemplo, exporte em 1080p ou use um compressor de vídeo) para menos de 95 MB e envie de novo.";
+export function marketingVideoTooBig(bytes: number): boolean {
+  return bytes > MARKETING_VIDEO_MAX_BYTES;
+}
 export const MktMediaInputSchema = z.object({ nome: z.string().trim().min(1).max(120), base64: z.string().min(1).max(11_000_000) });
 export const MktApproveInputSchema = z.object({ publicarEm: z.string().datetime({ offset: true }).optional() });
 export const MktPublishedInputSchema = z.object({ rede: z.string().trim().min(1).max(20), link: z.string().trim().url().max(500).refine((u) => /^https:\/\//.test(u), "O link precisa começar com https://") });

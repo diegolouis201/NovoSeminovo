@@ -7,8 +7,7 @@ import { NotificationsService } from "../notifications/notifications.service";
 import { findContactInfo } from "../common/contact-filter";
 import { listingEvents } from "../common/listing-events";
 import { AGENT_MODEL } from "../agents/agent-engine";
-import { trackedAnthropic } from "../operations/ai-usage";
-import { publicAiBudget } from "../operations/public-ai-budget";
+import { runAsSecurityAi, trackedAnthropic } from "../operations/ai-usage";
 import { trackRoutine } from "../operations/routine-health";
 
 // Avaliações de lojas e anunciantes: só aparecem depois de moderadas.
@@ -113,11 +112,9 @@ export class ReviewModerationService implements OnModuleInit, OnModuleDestroy {
       for (const review of pending) {
         let decision: Decision;
         try {
-          // Uso das páginas públicas (teto diário de IA pública): teto batido,
-          // as avaliações continuam pendentes para a próxima rodada ou o admin.
-          const decided = await publicAiBudget.run("moderacao-avaliacao", () => this.decide(review), () => null);
-          if (!decided) break;
-          decision = decided;
+          // Segurança do site: FORA do teto de IA pública (decisão do Diego,
+          // 29/11/2026) — nunca para; custo registrado como "seguranca:...".
+          decision = await runAsSecurityAi("moderacao-avaliacao", () => this.decide(review));
         } catch (error) {
           this.logger.warn(`IA não moderou a avaliação ${review.id}: ${(error as Error).message}`);
           decision = { decision: "human", note: "A moderação automática falhou — revise manualmente." };

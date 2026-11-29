@@ -1,7 +1,7 @@
-import { BadRequestException, Body, Controller, Delete, Get, Headers, HttpException, HttpStatus, Param, Post, Query, UploadedFile, UseGuards, UseInterceptors } from "@nestjs/common";
+import { BadRequestException, Body, type CallHandler, Controller, Delete, type ExecutionContext, Get, Headers, HttpException, HttpStatus, Injectable, Param, PayloadTooLargeException, Post, Query, UploadedFile, UseGuards, UseInterceptors } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
 import { memoryStorage } from "multer";
-import { MktApproveInputSchema, MktBoostRulesSchema, MktBudgetInputSchema, MktProspectImportSchema, MktStrategyInputSchema, MktContentInputSchema, MktMediaInputSchema, MktPublishedInputSchema, MktReviseInputSchema } from "@novoseminovo/shared-types";
+import { MARKETING_VIDEO_MAX_BYTES, MARKETING_VIDEO_TOO_BIG, MktApproveInputSchema, MktBoostRulesSchema, MktBudgetInputSchema, MktProspectImportSchema, MktStrategyInputSchema, MktContentInputSchema, MktMediaInputSchema, MktPublishedInputSchema, MktReviseInputSchema } from "@novoseminovo/shared-types";
 import { z } from "zod";
 import { CurrentUser } from "../auth/current-user.decorator";
 import { JwtAuthGuard } from "../auth/jwt-auth.guard";
@@ -17,8 +17,22 @@ const Mes = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 const Filtro = z.object({ status: z.string().max(20).optional(), mes: Mes.optional(), rede: z.string().max(20).optional() });
 const hoje = () => new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);
 const Plataforma = z.string().regex(/^[a-z_]{2,20}$/);
-// Vídeo (reels) em memória até 150 MB; o tipo real é conferido pelos bytes no serviço.
-const videoInterceptor = FileInterceptor("video", { storage: memoryStorage(), limits: { fileSize: 150 * 1024 * 1024 } });
+// Vídeo (reels) em memória até 95 MB (MARKETING_VIDEO_MAX_BYTES; acima disso
+// 413 pedindo para comprimir); o tipo real é conferido pelos bytes no serviço.
+const VideoUpload = FileInterceptor("video", { storage: memoryStorage(), limits: { fileSize: MARKETING_VIDEO_MAX_BYTES } });
+@Injectable()
+class MarketingVideoInterceptor extends VideoUpload {
+  // O multer responde "File too large" (inglês); aqui vira o pedido para comprimir.
+  async intercept(context: ExecutionContext, next: CallHandler) {
+    try {
+      return await super.intercept(context, next);
+    } catch (error) {
+      if (error instanceof PayloadTooLargeException) throw new PayloadTooLargeException(MARKETING_VIDEO_TOO_BIG);
+      throw error;
+    }
+  }
+}
+export const marketingVideoInterceptor = MarketingVideoInterceptor;
 type Upload = { buffer: Buffer; originalname: string } | undefined;
 
 // Telas do Marketing no Hub (permissão "marketing": dono e perfil Marketing).
@@ -115,7 +129,7 @@ export class MarketingHubController {
   }
 
   @Post("midias/video")
-  @UseInterceptors(videoInterceptor)
+  @UseInterceptors(marketingVideoInterceptor)
   async video(@UploadedFile() file: Upload) {
     if (!file) throw new BadRequestException("Envie o vídeo.");
     return { url: await this.mkt.salvarVideo(file.buffer, file.originalname) };
@@ -228,7 +242,7 @@ export class MarketingFeedController {
   }
 
   @Post("midias/video")
-  @UseInterceptors(videoInterceptor)
+  @UseInterceptors(marketingVideoInterceptor)
   async video(@Headers("authorization") a: string | undefined, @UploadedFile() file: Upload) {
     assertKey(a);
     if (!file) throw new BadRequestException("Envie o vídeo no campo \"video\".");

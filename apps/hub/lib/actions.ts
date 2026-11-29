@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { signIn, signOut } from "@/auth";
-import { VendedorAjustesSchema, type ProspeccaoAnalise, type ProspeccaoResultado } from "@novoseminovo/shared-types";
+import { MARKETING_VIDEO_TOO_BIG, marketingVideoTooBig, VendedorAjustesSchema, type ProspeccaoAnalise, type ProspeccaoResultado } from "@novoseminovo/shared-types";
 import { HubApiError, hubFetch, hubUpload } from "./api";
 
 // Ações do Hub. Toda entrada é validada de novo na API (zod); aqui só
@@ -295,7 +295,7 @@ export async function novoConteudo(_: Resultado, form: FormData): Promise<Result
     const midias: string[] = [];
     for (const f of arquivos) {
       if (/\.(mp4|mov)$/i.test(f.name) || f.type.startsWith("video/")) {
-        if (f.size > 150_000_000) return { erro: `${f.name}: vídeo acima de 150 MB.` };
+        if (marketingVideoTooBig(f.size)) return { erro: `${f.name}: ${MARKETING_VIDEO_TOO_BIG}` };
         midias.push((await hubUpload<{ url: string }>("/hub/marketing/midias/video", "video", f)).url);
         continue;
       }

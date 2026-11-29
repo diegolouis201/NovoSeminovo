@@ -31,7 +31,7 @@ Base: `https://api.novoseminovo.com.br`, cabeçalho
 
 1. **Imagem** (JPEG/PNG, até 8 MB): `POST /marketing/midias`
    corpo `{"nome": "arte.png", "base64": "<arquivo em base64>"}` → `{"url": "/uploads/....jpg"}`.
-   Use a `url` devolvida no conteúdo. **Vídeo MP4** (até 150 MB):
+   Use a `url` devolvida no conteúdo. **Vídeo MP4** (até 95 MB; acima disso a API responde 413 pedindo para comprimir):
    `POST /marketing/midias/video` em multipart, campo `video` → `{"url": ...}`.
 2. **Conteúdo**: `POST /marketing/conteudos`
    ```json
