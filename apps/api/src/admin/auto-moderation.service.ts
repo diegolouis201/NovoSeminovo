@@ -8,6 +8,7 @@ import { readPhotoBytes } from "../common/storage";
 import { AGENT_MODEL } from "../agents/agent-engine";
 import { AdminService } from "./admin.service";
 import { trackedAnthropic } from "../operations/ai-usage";
+import { publicAiBudget } from "../operations/public-ai-budget";
 import { trackRoutine } from "../operations/routine-health";
 import { safeSharp } from "../common/image-safety";
 
@@ -220,7 +221,12 @@ export class AutoModerationService implements OnModuleInit, OnModuleDestroy {
       decision = { decision: "human", adminNote: "O texto do anúncio tenta dar ordens à moderação automática (possível golpe) — confira com atenção." };
     } else {
       try {
-        decision = await this.decide(listing);
+        // Analisar o que um visitante publicou é uso das páginas públicas
+        // (teto diário de IA pública). Teto batido: nada é decidido, o
+        // anúncio continua na fila (próxima rodada, amanhã, ou o admin à mão).
+        const decided = await publicAiBudget.run("moderacao-anuncio", () => this.decide(listing), () => null);
+        if (!decided) return;
+        decision = decided;
         this.failures.delete(listing.id);
       } catch (error) {
         const attempts = (this.failures.get(listing.id) ?? 0) + 1;

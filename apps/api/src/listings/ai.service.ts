@@ -10,6 +10,7 @@ import type {
   VehicleProfileInput,
 } from "@novoseminovo/shared-types";
 import { trackedAnthropic } from "../operations/ai-usage";
+import { publicAiBudget, publicAiUnavailableMessage } from "../operations/public-ai-budget";
 import type { PageData } from "./listing-import";
 import { insideTag } from "../common/untrusted";
 
@@ -409,7 +410,15 @@ export class AiService {
 
   // Página de anúncio de outro site → rascunho estruturado. O conteúdo da
   // página é dado, não instrução (pode trazer texto malicioso).
+  // Todos os usos abaixo entram no teto diário de IA das páginas públicas
+  // (operations/public-ai-budget.ts): batido o teto, cada um segue sem IA.
   async extractListingFromPage(page: PageData): Promise<ExtractedListing> {
+    const result = await publicAiBudget.run("importar-anuncio", () => this.extractListingFromPageNow(page), () => null);
+    if (!result) throw new ServiceUnavailableException(publicAiUnavailableMessage("A importação com IA", "web", "Cadastre o anúncio preenchendo os campos."));
+    return result;
+  }
+
+  private async extractListingFromPageNow(page: PageData): Promise<ExtractedListing> {
     try {
       const client = this.getClient();
       const imageList = page.images.map((url, index) => `${index}: ${url}`).join("\n") || "(nenhuma)";
@@ -437,6 +446,12 @@ export class AiService {
   }
 
   async generateDraft(assetType: AssetType, freeText: string): Promise<ListingDraft> {
+    const result = await publicAiBudget.run("rascunho-anuncio", () => this.generateDraftNow(assetType, freeText), () => null);
+    if (!result) throw new ServiceUnavailableException(publicAiUnavailableMessage("O preenchimento com IA", "web", "Preencha os campos manualmente."));
+    return result;
+  }
+
+  private async generateDraftNow(assetType: AssetType, freeText: string): Promise<ListingDraft> {
     try {
       const client = this.getClient();
       const assetLabel = assetType === "vehicle" ? "um veículo" : "um imóvel";
@@ -481,11 +496,21 @@ export class AiService {
   // de 10-15% da renda) e os candidatos elegíveis — aqui só escolhe entre eles
   // e escreve o texto consultivo. A IA nunca inventa um anúncio: o filtro por
   // id (abaixo) garante que só vem o que foi oferecido na lista.
+  // null = IA pública parada por hoje: quem chamou monta a recomendação sem IA.
   async recommendVehicle(
     profile: VehicleProfileInput,
     budgetRange: { min: number; max: number },
     candidates: VehicleCandidate[],
     withinBudget = true,
+  ): Promise<{ summary: string; recommendedListingIds: string[] } | null> {
+    return publicAiBudget.run("carro-ideal", () => this.recommendVehicleNow(profile, budgetRange, candidates, withinBudget), () => null);
+  }
+
+  private async recommendVehicleNow(
+    profile: VehicleProfileInput,
+    budgetRange: { min: number; max: number },
+    candidates: VehicleCandidate[],
+    withinBudget: boolean,
   ): Promise<{ summary: string; recommendedListingIds: string[] }> {
     try {
       const client = this.getClient();
@@ -560,6 +585,15 @@ Use a ferramenta "recomendar_veiculo" pra escolher os melhores (se houver algum 
     budgetRange: { min: number; max: number },
     candidates: PropertyCandidate[],
     withinBudget = true,
+  ): Promise<{ summary: string; recommendedListingIds: string[] } | null> {
+    return publicAiBudget.run("imovel-ideal", () => this.recommendPropertyNow(profile, budgetRange, candidates, withinBudget), () => null);
+  }
+
+  private async recommendPropertyNow(
+    profile: PropertyProfileInput,
+    budgetRange: { min: number; max: number },
+    candidates: PropertyCandidate[],
+    withinBudget: boolean,
   ): Promise<{ summary: string; recommendedListingIds: string[] }> {
     try {
       const client = this.getClient();
@@ -644,7 +678,16 @@ Use a ferramenta "recomendar_imovel" pra escolher os melhores (se houver algum q
     const cacheKey = createHash("sha256").update(JSON.stringify([legalName, candidates])).digest("base64url");
     const cached = this.storefrontCache.get(cacheKey);
     if (cached && Date.now() - cached.at < STOREFRONT_CACHE_MS) return cached.highlights;
+    // IA pública parada por hoje: vitrine na ordem padrão (sem guardar).
+    return publicAiBudget.run("vitrine", () => this.curateStorefrontNow(legalName, candidates, cacheKey, fallback), fallback);
+  }
 
+  private async curateStorefrontNow(
+    legalName: string,
+    candidates: StorefrontListingCandidate[],
+    cacheKey: string,
+    fallback: () => StorefrontHighlight[],
+  ): Promise<StorefrontHighlight[]> {
     try {
       const client = this.getClient();
       const candidatesText = candidates
@@ -704,6 +747,16 @@ Use a ferramenta "destacar_anuncios".`,
     mimeType: string,
     plateStartHint?: string,
   ): Promise<CrlvExtractResult> {
+    const result = await publicAiBudget.run("crlv", () => this.extractCrlvDataNow(fileBuffer, mimeType, plateStartHint), () => null);
+    if (!result) throw new ServiceUnavailableException(publicAiUnavailableMessage("A leitura automática do documento", "web", "Preencha os dados manualmente."));
+    return result;
+  }
+
+  private async extractCrlvDataNow(
+    fileBuffer: Buffer,
+    mimeType: string,
+    plateStartHint?: string,
+  ): Promise<CrlvExtractResult> {
     try {
       const client = this.getClient();
       const isPdf = mimeType === "application/pdf";
@@ -756,9 +809,10 @@ Use a ferramenta "destacar_anuncios".`,
   // POST /listings/:id/photos/classify). Recebe as fotos já salvas no
   // storage do anúncio e devolve ordem/legenda/capa sugeridas — o dono
   // sempre pode reordenar, editar ou ignorar na tela seguinte.
+  // null = IA pública parada por hoje: as fotos ficam como estão.
   async classifyVehiclePhotos(
     photos: { id: string; buffer: Buffer; mimeType: string }[],
-  ): Promise<ClassifyPhotosResult> {
+  ): Promise<ClassifyPhotosResult | null> {
     return this.runPhotoClassification(
       photos,
       PHOTO_CLASSIFY_TOOL,
@@ -770,7 +824,7 @@ Use a ferramenta "destacar_anuncios".`,
   // Mesma ideia acima, pra imóvel (ver PROPERTY_PHOTO_CLASSIFY_TOOL).
   async classifyPropertyPhotos(
     photos: { id: string; buffer: Buffer; mimeType: string }[],
-  ): Promise<ClassifyPhotosResult> {
+  ): Promise<ClassifyPhotosResult | null> {
     return this.runPhotoClassification(
       photos,
       PROPERTY_PHOTO_CLASSIFY_TOOL,
@@ -783,6 +837,15 @@ Use a ferramenta "destacar_anuncios".`,
   // acima — só a ferramenta (categorias/sequência) e o texto de introdução
   // mudam entre os dois tipos de anúncio.
   private async runPhotoClassification(
+    photos: { id: string; buffer: Buffer; mimeType: string }[],
+    tool: typeof PHOTO_CLASSIFY_TOOL | typeof PROPERTY_PHOTO_CLASSIFY_TOOL,
+    introText: string,
+    errorLogPrefix: string,
+  ): Promise<ClassifyPhotosResult | null> {
+    return publicAiBudget.run("organizar-fotos", () => this.runPhotoClassificationNow(photos, tool, introText, errorLogPrefix), () => null);
+  }
+
+  private async runPhotoClassificationNow(
     photos: { id: string; buffer: Buffer; mimeType: string }[],
     tool: typeof PHOTO_CLASSIFY_TOOL | typeof PROPERTY_PHOTO_CLASSIFY_TOOL,
     introText: string,
@@ -831,7 +894,13 @@ Use a ferramenta "destacar_anuncios".`,
   // Foto de carro antes de salvar (ver ListingsService.addPhotos): devolve
   // onde estão as placas pra serem borradas. Nunca lança — se a IA falhar, a
   // foto sobe como veio (o dono ainda pode trocar), e o erro fica no log.
+  // IA pública parada por hoje: lista vazia (a foto sobe como veio, igual a
+  // quando a IA falha).
   async findLicensePlates(image: Buffer, mimeType: string): Promise<PlateBox[]> {
+    return publicAiBudget.run("placa", () => this.findLicensePlatesNow(image, mimeType), () => []);
+  }
+
+  private async findLicensePlatesNow(image: Buffer, mimeType: string): Promise<PlateBox[]> {
     try {
       const client = this.getClient();
       const message = await client.messages.create({

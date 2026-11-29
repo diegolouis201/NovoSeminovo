@@ -1,21 +1,10 @@
 import { Injectable } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
-import { costUsd, usdToBrlRate, type AiRunRecord } from "./ai-usage";
+import { runCostUsd, usdToBrlRate, type AiRunRecord } from "./ai-usage";
+import { brtDayStart } from "./brt";
+import { PUBLIC_AI_PREFIX, sumByBrtDay } from "./public-ai-budget";
 
-// Brasil sem horário de verão desde 2019: o dia de Brasília é UTC−3.
-const BRT_OFFSET_MS = 3 * 60 * 60 * 1000;
-
-export function brtDay(date = new Date()): string {
-  return new Date(date.getTime() - BRT_OFFSET_MS).toISOString().slice(0, 10);
-}
-
-export function brtDayStart(date = new Date()): Date {
-  return new Date(Date.parse(`${brtDay(date)}T00:00:00Z`) + BRT_OFFSET_MS);
-}
-
-export function brtHour(date = new Date()): number {
-  return new Date(date.getTime() - BRT_OFFSET_MS).getUTCHours();
-}
+export { brtDay, brtDayStart, brtHour } from "./brt";
 
 // Teto diário de gasto com IA dos agentes da operação (aprovado: R$ 15/dia).
 // Os usos que já existiam (chat, moderação, Arquiteto) têm limites próprios e
@@ -32,7 +21,7 @@ export class UsageService {
   constructor(private readonly prisma: PrismaService) {}
 
   async record(run: AiRunRecord): Promise<void> {
-    const usd = costUsd(run.model, run.usage);
+    const usd = runCostUsd(run);
     await this.prisma.agentRun.create({
       data: {
         feature: run.feature,
@@ -56,6 +45,25 @@ export class UsageService {
       _sum: { costBrl: true },
     });
     return Number(result._sum.costBrl ?? 0);
+  }
+
+  // Gasto estimado com IA das páginas públicas (usos "publico:...") entre start e end.
+  async publicSpentBrl(start: Date, end: Date): Promise<number> {
+    const result = await this.prisma.agentRun.aggregate({
+      where: { createdAt: { gte: start, lt: end }, feature: { startsWith: PUBLIC_AI_PREFIX } },
+      _sum: { costBrl: true },
+    });
+    return Number(result._sum.costBrl ?? 0);
+  }
+
+  // Gasto público dia a dia (Brasília) dos últimos `days` dias, hoje incluído.
+  async publicSpendLastDays(days: number, now = new Date()): Promise<{ day: string; brl: number }[]> {
+    const since = new Date(brtDayStart(now).getTime() - (days - 1) * 24 * 60 * 60 * 1000);
+    const rows = await this.prisma.agentRun.findMany({
+      where: { createdAt: { gte: since }, feature: { startsWith: PUBLIC_AI_PREFIX } },
+      select: { createdAt: true, costBrl: true },
+    });
+    return sumByBrtDay(rows.map((row) => ({ createdAt: row.createdAt, costBrl: Number(row.costBrl) })), days, now);
   }
 
   async taskSpentBrl(taskId: string): Promise<number> {

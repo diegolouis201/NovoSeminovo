@@ -1,4 +1,5 @@
 import { Injectable, Logger, ServiceUnavailableException } from "@nestjs/common";
+import { aiContext, recordAiRun } from "../operations/ai-usage";
 
 // Geração da imagem "depois da reforma" a partir da foto do cômodo, pelo
 // Google Gemini (edição de imagem: manda a foto + instrução, volta a foto
@@ -8,6 +9,12 @@ import { Injectable, Logger, ServiceUnavailableException } from "@nestjs/common"
 const API_URL = process.env.GEMINI_API_URL ?? "https://generativelanguage.googleapis.com";
 const DEFAULT_MODEL = "gemini-2.5-flash-image";
 const TIMEOUT_MS = 90_000;
+
+// Custo estimado por imagem gerada (US$). Fonte: preço público do Google para
+// o gemini-2.5-flash-image (US$ 30 por milhão de tokens de saída; cada imagem
+// ≈ 1.290 tokens ≈ US$ 0,039), arredondado para cima para cobrir a foto e o
+// texto de entrada. Conferir em ai.google.dev/pricing se o modelo mudar.
+export const GEMINI_IMAGE_USD = 0.045;
 
 // Regras fixas que vão junto de toda instrução — a IA de conversa escreve o
 // "o quê"; isto garante que a foto continue sendo o mesmo cômodo.
@@ -48,6 +55,7 @@ export class GeminiImageService {
     const key = process.env.GEMINI_API_KEY;
     if (!key) throw new ServiceUnavailableException("Geração de imagens não configurada.");
     const model = process.env.GEMINI_IMAGE_MODEL || DEFAULT_MODEL;
+    const started = Date.now();
     const res = await fetch(`${API_URL}/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": key },
@@ -77,7 +85,19 @@ export class GeminiImageService {
     const responseParts = body.candidates?.[0]?.content?.parts ?? [];
     for (const part of responseParts) {
       const data = part.inlineData?.data ?? part.inline_data?.data;
-      if (data) return { image: Buffer.from(data, "base64"), mimeType: part.inlineData?.mimeType ?? part.inline_data?.mime_type ?? "image/png" };
+      if (data) {
+        // Entra no gasto com IA (e no teto das páginas públicas, quando a
+        // imagem foi pedida pelo Arquiteto de um visitante).
+        void recordAiRun({
+          feature: aiContext.getStore()?.feature ?? "imagens",
+          taskId: aiContext.getStore()?.taskId,
+          model,
+          usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+          durationMs: Date.now() - started,
+          costUsd: GEMINI_IMAGE_USD,
+        })?.catch(() => undefined);
+        return { image: Buffer.from(data, "base64"), mimeType: part.inlineData?.mimeType ?? part.inline_data?.mime_type ?? "image/png" };
+      }
     }
     const reason = body.promptFeedback?.blockReason ?? body.candidates?.[0]?.finishReason ?? "sem imagem na resposta";
     this.logger.warn(`Gemini não devolveu imagem: ${reason}`);

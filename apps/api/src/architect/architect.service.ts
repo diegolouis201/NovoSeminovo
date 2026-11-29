@@ -15,6 +15,7 @@ import { runAgentTurn, visibleMessages, type AgentDefinition, type AgentTool } f
 import { GeminiImageService } from "./gemini-image.service";
 import { storeSearchUrl } from "./affiliate";
 import { trackedAnthropic } from "../operations/ai-usage";
+import { publicAiBudget, publicAiUnavailableMessage } from "../operations/public-ai-budget";
 import { insideTag } from "../common/untrusted";
 import { safeSharp } from "../common/image-safety";
 
@@ -151,15 +152,21 @@ export class ArchitectService {
     this.checkMessageLimit(userId);
     const userText = `${this.photoTag(session.listing.photos, input)}${input.text}`;
 
-    const agent = await this.buildAgent(session, userId);
     const history = (session.messages as unknown as Anthropic.MessageParam[]) ?? [];
-    let result: Awaited<ReturnType<typeof runAgentTurn>>;
+    let result: Awaited<ReturnType<typeof runAgentTurn>> | null;
     try {
-      result = await runAgentTurn(this.getClient(), agent, history, userText);
+      // Uso das páginas públicas: entra no teto diário de IA pública (o
+      // custo das imagens do Gemini geradas nesta rodada entra junto).
+      result = await publicAiBudget.run(
+        "arquiteto",
+        async () => runAgentTurn(this.getClient(), await this.buildAgent(session, userId), history, userText),
+        () => null,
+      );
     } catch (error) {
       this.logger.error(`Arquiteto falhou: ${(error as Error).message}`);
       throw new ServiceUnavailableException("O Arquiteto não conseguiu responder agora. Tente de novo em instantes.");
     }
+    if (!result) throw new ServiceUnavailableException(publicAiUnavailableMessage("O Arquiteto NovoSeminovo"));
     await this.prisma.architectSession.update({
       where: { id: session.id },
       data: { messages: withoutImages(result.messages) as unknown as Prisma.InputJsonValue },

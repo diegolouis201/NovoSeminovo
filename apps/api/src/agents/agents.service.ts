@@ -38,6 +38,7 @@ import { buildBuyerAgent, type FinancingLeadInput } from "./buyer-agent";
 import { buildPartnerAgent } from "./partner-agent";
 import { buildAdminAgent } from "./admin-agent";
 import { trackedAnthropic } from "../operations/ai-usage";
+import { publicAiBudget, publicAiUnavailableMessage } from "../operations/public-ai-budget";
 
 // Mensagens por pessoa (usuário logado, IP ou telefone do WhatsApp) numa
 // janela de 10 minutos — cada mensagem custa uma chamada (ou várias) à API
@@ -66,6 +67,9 @@ export type AgentRequester = { id: string; role: string };
 // Agentes que lidam com dados privados (estoque, leads, vendas) — nunca
 // atendem visitante anônimo, e a conversa nasce presa ao usuário logado.
 const LOGIN_REQUIRED = new Set<AgentKind>(["partner", "admin"]);
+
+// Agentes que contam no teto diário de IA das páginas públicas.
+const PUBLIC_AGENT_USE: Partial<Record<string, string>> = { buyer: "assistente-comprador", partner: "assistente-loja" };
 
 // Estado de uma rodada do assistente: se nasceu pedido de financiamento novo
 // (para o Lead da Meta) e o contexto da conversão que o site mandou.
@@ -210,12 +214,19 @@ export class AgentsService {
     const agent = await this.buildAgent(conversation, seenListings, turn);
     const history = conversation.messages as unknown as Anthropic.MessageParam[];
 
-    let result: { messages: Anthropic.MessageParam[]; reply: string };
+    let result: { messages: Anthropic.MessageParam[]; reply: string } | null;
     try {
-      result = await runAgentTurn(this.getClient(), agent, history, message);
+      const turn = () => runAgentTurn(this.getClient(), agent, history, message);
+      // Comprador e loja são usos das páginas públicas (teto diário de IA
+      // pública); o assistente do admin é da equipe e não entra na conta.
+      const publicUse = PUBLIC_AGENT_USE[conversation.kind];
+      result = publicUse ? await publicAiBudget.run(publicUse, turn, () => null) : await turn();
     } catch (error) {
       this.logger.error(`Falha no agente ${conversation.kind} (conversa ${conversation.id}): ${error}`);
       throw new ServiceUnavailableException("O assistente não conseguiu responder agora. Tente de novo em instantes.");
+    }
+    if (!result) {
+      throw new ServiceUnavailableException(publicAiUnavailableMessage("O assistente", conversation.channel === "whatsapp" ? "whatsapp" : "web"));
     }
 
     const stored = result.messages.slice(-MAX_STORED_MESSAGES);

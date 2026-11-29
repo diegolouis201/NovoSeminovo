@@ -544,18 +544,21 @@ export class ListingsService {
           city: c.city,
         }));
       const summaries = new Map(candidates.map((c) => [c.id, toListingSummary(c)]));
-      const { summary, recommendedListingIds } = await this.ai.recommendVehicle(
+      const advice = await this.ai.recommendVehicle(
         profile,
         { min: budgetRangeMin, max: budgetRangeMax },
         candidateInfo,
         withinBudget,
       );
-      return {
-        budgetRangeMin,
-        budgetRangeMax,
-        summary,
-        recommendations: recommendedListingIds.map((id) => summaries.get(id)).filter((s): s is ListingSummary => Boolean(s)),
-      };
+      // null = IA das páginas públicas parada por hoje: segue para o resultado sem IA abaixo.
+      if (advice) {
+        return {
+          budgetRangeMin,
+          budgetRangeMax,
+          summary: advice.summary,
+          recommendations: advice.recommendedListingIds.map((id) => summaries.get(id)).filter((s): s is ListingSummary => Boolean(s)),
+        };
+      }
     }
 
     // Sem IA configurada (ou sem nenhum anúncio no catálogo): devolve só a
@@ -672,18 +675,21 @@ export class ListingsService {
           neighborhood: c.neighborhood ?? undefined,
         }));
       const summaries = new Map(candidates.map((c) => [c.id, toListingSummary(c)]));
-      const { summary, recommendedListingIds } = await this.ai.recommendProperty(
+      const advice = await this.ai.recommendProperty(
         profile,
         { min: budgetRangeMin, max: budgetRangeMax },
         candidateInfo,
         withinBudget,
       );
-      return {
-        budgetRangeMin,
-        budgetRangeMax,
-        summary,
-        recommendations: recommendedListingIds.map((id) => summaries.get(id)).filter((s): s is ListingSummary => Boolean(s)),
-      };
+      // null = IA das páginas públicas parada por hoje: segue para o resultado sem IA abaixo.
+      if (advice) {
+        return {
+          budgetRangeMin,
+          budgetRangeMax,
+          summary: advice.summary,
+          recommendations: advice.recommendedListingIds.map((id) => summaries.get(id)).filter((s): s is ListingSummary => Boolean(s)),
+        };
+      }
     }
 
     const fallbackRecommendations = candidates
@@ -1300,10 +1306,13 @@ export class ListingsService {
       })),
     );
 
-    const { photos: classified, coverPhotoId } =
+    const suggestion =
       listing.type === "vehicle"
         ? await this.ai.classifyVehiclePhotos(photosForAi)
         : await this.ai.classifyPropertyPhotos(photosForAi);
+    // IA das páginas públicas parada por hoje: fotos como estão.
+    if (!suggestion) return listing.photos.map((p) => ({ id: p.id, url: p.url, caption: p.caption ?? undefined, widths: widthsOf(p) }));
+    const { photos: classified, coverPhotoId } = suggestion;
 
     // Fotos que a IA não devolveu (ex.: resposta parcial) ficam no fim, na
     // ordem em que já estavam — nunca somem da galeria por causa disso.

@@ -1,21 +1,27 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import Anthropic from "@anthropic-ai/sdk";
 
-// Preço por milhão de tokens (US$), tabela da Anthropic de out/2026. Gravação
-// em cache custa 1,25× a entrada. Modelo fora da tabela usa o preço do Opus
-// (o mais caro em uso aqui), pra nunca subestimar o gasto.
+// Preço por milhão de tokens (US$). Fonte: tabela de preços da Anthropic
+// (platform.claude.com, conferida em 29/11/2026 pela referência oficial da
+// API: Sonnet 5.5 US$ 2/10, cache lido US$ 0,10; Opus 5.5 US$ 4/20, cache lido
+// US$ 0,20; Haiku 5.5 US$ 0,10/0,50). Gravação em cache custa 1,25× a entrada.
+// Modelo fora da tabela usa o preço do Opus (o mais caro em uso aqui), pra
+// nunca subestimar o gasto. É uma ESTIMATIVA: a fatura da Anthropic é em
+// dólar e a cotação real varia.
 const PRICES_USD_PER_MTOK: Record<string, { input: number; output: number; cacheRead: number }> = {
-  "claude-sonnet-5-5": { input: 2, output: 10, cacheRead: 0.2 },
+  "claude-sonnet-5-5": { input: 2, output: 10, cacheRead: 0.1 },
   "claude-opus-5-5": { input: 4, output: 20, cacheRead: 0.2 },
   "claude-haiku-5-5": { input: 0.1, output: 0.5, cacheRead: 0.01 },
 };
 const FALLBACK_PRICE = PRICES_USD_PER_MTOK["claude-opus-5-5"]!;
 
-// Cotação usada pra converter o custo em R$ (o teto diário é em reais).
+// Cotação usada pra converter o custo em R$ (os tetos diários são em reais).
 // Ajustável por AI_USD_BRL no .env; o painel mostra qual valor está em uso.
+// Padrão conservador de R$ 6,00 (acima da cotação de nov/2026), pra a
+// estimativa errar para mais, nunca para menos.
 export function usdToBrlRate(): number {
   const rate = Number(process.env.AI_USD_BRL);
-  return Number.isFinite(rate) && rate > 0 ? rate : 5.5;
+  return Number.isFinite(rate) && rate > 0 ? rate : 6;
 }
 
 export type AiUsage = { input: number; output: number; cacheRead: number; cacheWrite: number };
@@ -34,13 +40,40 @@ export function costUsd(model: string, usage: AiUsage): number {
 export type AiCallContext = { feature: string; taskId?: string };
 export const aiContext = new AsyncLocalStorage<AiCallContext>();
 
-export type AiRunRecord = AiCallContext & { model: string; usage: AiUsage; durationMs: number; error?: string };
+// costUsd: preço fechado por chamada (ex.: imagem do Gemini), em vez de tokens × tabela.
+export type AiRunRecord = AiCallContext & { model: string; usage: AiUsage; durationMs: number; error?: string; costUsd?: number };
 type Sink = (record: AiRunRecord) => Promise<void>;
 let sink: Sink | undefined;
 
 // O OperationsModule liga o destino (tabela agent_runs) quando a API sobe.
 export function setAiUsageSink(next: Sink | undefined): void {
   sink = next;
+}
+
+export function runCostUsd(record: Pick<AiRunRecord, "model" | "usage" | "costUsd">): number {
+  return record.costUsd ?? costUsd(record.model, record.usage);
+}
+
+// Quem precisa saber do custo na hora em que a resposta chega (o teto de IA
+// das páginas públicas), antes mesmo de gravar no banco.
+type CostListener = (feature: string, brl: number, at: Date) => void;
+const costListeners = new Set<CostListener>();
+export function addAiCostListener(listener: CostListener): void {
+  costListeners.add(listener);
+}
+
+// Registra uma chamada de IA: avisa os ouvintes e grava (agent_runs).
+export function recordAiRun(record: AiRunRecord): Promise<void> | undefined {
+  const brl = runCostUsd(record) * usdToBrlRate();
+  const at = new Date();
+  for (const listener of costListeners) {
+    try {
+      listener(record.feature, brl, at);
+    } catch {
+      // Ouvinte com problema nunca impede o registro.
+    }
+  }
+  return sink?.(record);
 }
 
 type UsageBody = {
@@ -60,14 +93,14 @@ export function trackedAnthropic(feature: string, apiKey?: string): Anthropic {
   const tracking = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const started = Date.now();
     const response = await fetch(input, init);
-    if (sink && isMessagesCall(input)) {
+    if (isMessagesCall(input)) {
       const context = aiContext.getStore() ?? { feature };
       void response
         .clone()
         .json()
         .then((body: UsageBody) => {
-          if (!body?.usage || !body.model || !sink) return;
-          return sink({
+          if (!body?.usage || !body.model) return;
+          return recordAiRun({
             ...context,
             model: body.model,
             durationMs: Date.now() - started,

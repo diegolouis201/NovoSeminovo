@@ -2458,6 +2458,20 @@ export const OPS_FEATURE_LABELS: Record<string, string> = {
   moderacao: "Moderação automática",
   arquiteto: "Arquiteto",
   "cadastro-ia": "Cadastro com IA",
+  // Usos das páginas públicas (entram no teto diário de IA pública).
+  "publico:assistente-comprador": "Público: assistente do comprador (site e WhatsApp)",
+  "publico:assistente-loja": "Público: assistente da loja",
+  "publico:carro-ideal": "Público: carro ideal",
+  "publico:imovel-ideal": "Público: imóvel ideal",
+  "publico:vitrine": "Público: destaques da vitrine",
+  "publico:rascunho-anuncio": "Público: rascunho de anúncio",
+  "publico:importar-anuncio": "Público: importar anúncio de outro site",
+  "publico:crlv": "Público: leitura do CRLV",
+  "publico:organizar-fotos": "Público: organizar fotos",
+  "publico:placa": "Público: borrar placa",
+  "publico:arquiteto": "Público: Arquiteto",
+  "publico:moderacao-anuncio": "Público: moderação de anúncio",
+  "publico:moderacao-avaliacao": "Público: moderação de avaliação",
 };
 // Indicadores que podem virar meta (calculados pelo painel geral).
 export const OPS_GOAL_METRICS: Record<string, string> = {
@@ -2533,6 +2547,8 @@ export type OpsGoalView = { id: string; metric: string; segment: string; period:
 export type OpsSummary = {
   generatedAt: string;
   budget: { dailyBrl: number; spentTodayBrl: number; usdToBrl: number };
+  // Teto diário de IA das páginas públicas (estimativa em R$, dia de Brasília).
+  publicAi: { dailyBrl: number; todayBrl: number; last7Days: { day: string; brl: number }[]; last7DaysBrl: number; blocked: boolean; estimate: true };
   cost: { todayBrl: number; last30dBrl: number; byFeature: { feature: string; calls: number; brl: number }[] };
   approvals: OpsApprovalView[];
   recentApprovals: OpsApprovalView[];

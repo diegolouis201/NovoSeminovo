@@ -17,6 +17,11 @@ import { OpsToolsService } from "./tools.service";
 import { GoalsService } from "./goals.service";
 import { windsorEnabled } from "./windsor";
 import { AGENT_FEATURE_PREFIX, UsageService, brtDay, brtDayStart, brtHour, dailyBudgetBrl } from "./usage.service";
+import { publicAiBudget, publicAiDailyBudgetBrl, type PublicAiNotice } from "./public-ai-budget";
+
+function brlText(value: number): string {
+  return `R$ ${value.toFixed(2).replace(".", ",")}`;
+}
 
 const TICK_MS = 30 * 1000;
 const MONITOR_MS = 5 * 60 * 1000;
@@ -82,6 +87,10 @@ export class OperationsService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit(): void {
     setAiUsageSink((run) => this.usage.record(run));
+    publicAiBudget.configure({
+      loadSpent: (start, end) => this.usage.publicSpentBrl(start, end),
+      notify: (notice) => this.alertPublicAi(notice),
+    });
     setRoutineSink((report) => this.recordHeartbeat(report.name, report.intervalMs, report.error));
     if (process.env.OPERATIONS_DISABLED === "1") return;
     void this.retireRemovedRoutines().catch((error) => this.logger.warn(`Limpeza de rotinas removidas falhou: ${error}`));
@@ -102,6 +111,7 @@ export class OperationsService implements OnModuleInit, OnModuleDestroy {
   onModuleDestroy(): void {
     for (const timer of this.timers) clearInterval(timer);
     setAiUsageSink(undefined);
+    publicAiBudget.configure(undefined);
     setRoutineSink(undefined);
   }
 
@@ -229,12 +239,37 @@ export class OperationsService implements OnModuleInit, OnModuleDestroy {
     return alerted;
   }
 
-  private async alert(title: string, body: string): Promise<void> {
+  private async alert(title: string, body: string, extra: Record<string, string> = {}): Promise<void> {
     this.logger.warn(`${title}: ${body}`);
     const admins = await this.prisma.user.findMany({ where: { role: "admin", status: "active" }, select: { id: true } });
     for (const admin of admins) {
-      await this.notifications.notify(admin.id, "ops_alert", { title, body }).catch(() => undefined);
+      await this.notifications.notify(admin.id, "ops_alert", { title, body, ...extra }).catch(() => undefined);
     }
+  }
+
+  // Teto de IA das páginas públicas: aviso ao passar de 80% e ao bater 100%,
+  // uma vez por dia cada. A marca fica na própria notificação (key), então
+  // reiniciar a API no meio do dia não repete o aviso.
+  async alertPublicAi(notice: PublicAiNotice): Promise<void> {
+    const key = `ia-publica:${notice.day}:${notice.level}`;
+    // A chave já tem o dia; a janela de 2 dias só deixa a busca leve.
+    const already = await this.prisma.notification.findFirst({
+      where: { type: "ops_alert", createdAt: { gte: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000) }, payload: { path: ["key"], equals: key } },
+      select: { id: true },
+    });
+    if (already) return;
+    const spent = `${brlText(notice.spentBrl)} de ${brlText(notice.capBrl)}`;
+    const [title, body] =
+      notice.level === 100
+        ? [
+            "IA das páginas públicas parou por hoje",
+            `O gasto estimado de hoje chegou a ${spent} (teto diário). Até a meia-noite (horário de Brasília), assistente do site e do WhatsApp, carro/imóvel ideal, Arquiteto, vitrine com destaques e os recursos com IA de anunciar funcionam sem IA, e a moderação automática espera. O site continua no ar.`,
+          ]
+        : [
+            "IA das páginas públicas passou de 80% do teto",
+            `O gasto estimado de hoje está em ${spent}. Ao chegar no teto, os recursos com IA das páginas públicas param até a meia-noite (horário de Brasília) e o site segue sem IA.`,
+          ];
+    await this.alert(title, body, { source: "ia-publica", key });
   }
 
   // ---- Tela /admin/operacao ----
@@ -242,7 +277,7 @@ export class OperationsService implements OnModuleInit, OnModuleDestroy {
   async summary(): Promise<OpsSummary> {
     const now = new Date();
     const since30 = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-    const [spentToday, costToday, cost30, byFeature, pending, recent, tasks, routines, goals] = await Promise.all([
+    const [spentToday, costToday, cost30, byFeature, pending, recent, tasks, routines, goals, publicDays] = await Promise.all([
       this.usage.agentSpentTodayBrl(now),
       this.prisma.agentRun.aggregate({ where: { createdAt: { gte: brtDayStart(now) } }, _sum: { costBrl: true } }),
       this.prisma.agentRun.aggregate({ where: { createdAt: { gte: since30 } }, _sum: { costBrl: true } }),
@@ -252,7 +287,10 @@ export class OperationsService implements OnModuleInit, OnModuleDestroy {
       this.prisma.agentTask.findMany({ orderBy: { createdAt: "desc" }, take: 50, include: { events: { orderBy: { createdAt: "desc" }, take: 1 } } }),
       this.prisma.routineHeartbeat.findMany({ orderBy: { name: "asc" } }),
       this.goals.list(now),
+      this.usage.publicSpendLastDays(7, now),
     ]);
+    const publicToday = publicDays[publicDays.length - 1]?.brl ?? 0;
+    const publicCap = publicAiDailyBudgetBrl();
     const [latestSummary, latestFinance] = await Promise.all([
       this.prisma.opsReport.findFirst({ where: { kind: "resumo_diario" }, orderBy: { createdAt: "desc" } }),
       this.prisma.opsReport.findFirst({ where: { kind: "relatorio_financeiro" }, orderBy: { createdAt: "desc" } }),
@@ -276,6 +314,14 @@ export class OperationsService implements OnModuleInit, OnModuleDestroy {
     return {
       generatedAt: now.toISOString(),
       budget: { dailyBrl: dailyBudgetBrl(), spentTodayBrl: spentToday, usdToBrl: usdToBrlRate() },
+      publicAi: {
+        dailyBrl: publicCap,
+        todayBrl: publicToday,
+        last7Days: publicDays,
+        last7DaysBrl: Math.round(publicDays.reduce((sum, entry) => sum + entry.brl, 0) * 10_000) / 10_000,
+        blocked: publicCap <= 0 || publicToday >= publicCap,
+        estimate: true,
+      },
       cost: {
         todayBrl: Number(costToday._sum.costBrl ?? 0),
         last30dBrl: Number(cost30._sum.costBrl ?? 0),

@@ -75,16 +75,18 @@ export default async function OperationsPage({ searchParams }: { searchParams: {
 function Operations({ data }: { data: OpsSummary }) {
   const unhealthy = data.routines.filter((routine) => !routine.healthy);
   const budgetShare = data.budget.dailyBrl > 0 ? Math.min(1, data.budget.spentTodayBrl / data.budget.dailyBrl) : 0;
+  const publicShare = data.publicAi.dailyBrl > 0 ? Math.min(1, data.publicAi.todayBrl / data.publicAi.dailyBrl) : 1;
   const cards = [
     { label: "Aprovações esperando você", value: String(data.approvals.length), alert: data.approvals.length > 0 },
     { label: "Rotinas com problema", value: String(unhealthy.length), alert: unhealthy.length > 0 },
     { label: "Gasto dos agentes hoje", value: `${brl(data.budget.spentTodayBrl)} de ${formatBRL(data.budget.dailyBrl)}`, alert: budgetShare >= 0.8 },
+    { label: "IA das páginas públicas hoje (estimativa)", value: `${brl(data.publicAi.todayBrl)} de ${formatBRL(data.publicAi.dailyBrl)}`, alert: publicShare >= 0.8 },
     { label: "Gasto com IA do site (30 dias)", value: brl(data.cost.last30dBrl), alert: false },
   ];
 
   return (
     <>
-      <section className="grid grid-cols-2 gap-3 md:grid-cols-4" aria-label="Resumo">
+      <section className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5" aria-label="Resumo">
         {cards.map((card) => (
           <div key={card.label} className={`flex flex-col gap-1 rounded-brand-lg border-2 p-4 ${card.alert ? "border-brand-orange bg-surface-raised" : "border-border bg-surface-raised"}`}>
             <p className="text-xs text-ink-muted">{card.label}</p>
@@ -181,6 +183,7 @@ function Operations({ data }: { data: OpsSummary }) {
         <div className="h-2 rounded-full bg-surface-sober" role="img" aria-label={`Gasto dos agentes hoje: ${Math.round(budgetShare * 100)}% do teto`}>
           <div className={`h-2 rounded-full ${budgetShare >= 0.8 ? "bg-brand-orange" : "bg-brand-green"}`} style={{ width: `${Math.max(1, budgetShare * 100)}%` }} />
         </div>
+        <PublicAiPanel data={data} share={publicShare} />
         <div className="overflow-x-auto rounded-brand-lg border border-border">
           <table className="w-full min-w-[480px] text-left text-sm">
             <caption className="bg-surface-sober px-3 py-2 text-left text-sm font-semibold text-ink">Últimos 30 dias, por uso</caption>
@@ -473,3 +476,51 @@ function AgentsPanel({ data }: { data: OpsSummary }) {
   );
 }
 
+function dayLabel(day: string): string {
+  const [year, month, date] = day.split("-").map(Number);
+  return new Date(Date.UTC(year!, month! - 1, date!)).toLocaleDateString("pt-BR", { timeZone: "UTC", weekday: "short", day: "2-digit", month: "2-digit" });
+}
+
+// Teto diário de IA das páginas públicas (assistente, carro/imóvel ideal,
+// vitrine, Arquiteto, recursos de anunciar, moderação do que o visitante publica).
+function PublicAiPanel({ data, share }: { data: OpsSummary; share: number }) {
+  const { publicAi } = data;
+  return (
+    <div id="ia-publica" className="flex scroll-mt-24 flex-col gap-3 rounded-brand-lg border border-border bg-surface-raised p-4">
+      <div>
+        <h3 className="font-display text-base font-semibold text-ink">IA das páginas públicas</h3>
+        <p className="text-xs text-ink-muted">
+          Estimativa (tokens × preço de cada modelo × US$ 1 = R$ {data.budget.usdToBrl.toFixed(2).replace(".", ",")}). Teto diário: {formatBRL(publicAi.dailyBrl)}. Ao chegar no
+          teto, o site segue sem IA até a meia-noite (horário de Brasília) e você recebe um aviso; outro aviso sai ao passar de 80%.
+        </p>
+      </div>
+      <p className="text-sm text-ink">
+        Hoje: <strong className="[font-variant-numeric:tabular-nums]">{brl(publicAi.todayBrl)}</strong> de {formatBRL(publicAi.dailyBrl)}
+        {publicAi.blocked ? <span className="ml-2 font-semibold text-status-danger">IA parada até a meia-noite</span> : null}
+        <span className="block text-xs text-ink-muted">Últimos 7 dias: {brl(publicAi.last7DaysBrl)}</span>
+      </p>
+      <div className="h-2 rounded-full bg-surface-sober" role="img" aria-label={`IA das páginas públicas hoje: ${Math.round(share * 100)}% do teto`}>
+        <div className={`h-2 rounded-full ${share >= 0.8 ? "bg-brand-orange" : "bg-brand-green"}`} style={{ width: `${Math.max(1, share * 100)}%` }} />
+      </div>
+      <div className="overflow-x-auto rounded-brand-lg border border-border" tabIndex={0} role="region" aria-labelledby="ia-publica-legenda">
+        <table className="w-full text-left text-sm">
+          <caption id="ia-publica-legenda" className="bg-surface-sober px-3 py-2 text-left text-sm font-semibold text-ink">Gasto por dia (7 dias)</caption>
+          <thead className="bg-surface-sober text-xs uppercase text-ink-muted">
+            <tr>
+              <th scope="col" className="px-3 py-2">Dia</th>
+              <th scope="col" className="px-3 py-2 text-right">Gasto estimado</th>
+            </tr>
+          </thead>
+          <tbody className="[font-variant-numeric:tabular-nums]">
+            {[...publicAi.last7Days].reverse().map((entry) => (
+              <tr key={entry.day} className="border-t border-border">
+                <th scope="row" className="px-3 py-2 font-semibold text-ink">{dayLabel(entry.day)}</th>
+                <td className={`px-3 py-2 text-right ${entry.brl >= publicAi.dailyBrl && publicAi.dailyBrl > 0 ? "font-semibold text-status-danger" : ""}`}>{brl(entry.brl)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

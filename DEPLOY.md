@@ -799,6 +799,39 @@ Por que não bloquear no `robots.txt`: o PDF e o link respondem com
 `robots.txt` bloqueasse, o Google não leria esse aviso e poderia listar o
 endereço (sem conteúdo) só por achá-lo em algum link.
 
+## Teto diário de IA nas páginas públicas (29/11/2026)
+
+O que o visitante usa de graça com IA (assistente do site e do WhatsApp,
+assistente da loja, carro/imóvel ideal, vitrine, recursos de anunciar,
+Arquiteto e a moderação automática do que ele publica) tem um teto de
+**R$ 20 por dia** (estimativa). Batido o teto, o site continua no ar sem IA
+até a meia-noite (horário de Brasília). Você recebe um aviso (sino do site e
+e-mail) ao passar de 80% e outro ao bater 100%. O gasto de hoje e dos últimos
+7 dias fica em **novoseminovo.com.br/admin/operacao** (seção "Gasto com IA").
+
+**1. Deploy (uma vez).** Não muda o banco. No servidor:
+
+```sh
+cd ~/NovoSeminovo && git pull origin claude/vehicle-marketplace-platform-lmif9s && nohup sh -c 'docker compose build api && docker compose build web && docker compose up -d && docker image prune -f && docker builder prune -f --filter until=48h && echo PRONTO-OK' > ~/deploy.log 2>&1 &
+```
+
+Espere `PRONTO-OK` em `tail ~/deploy.log`.
+
+**2. Mudar o teto (opcional).** Exemplo para R$ 30 por dia (`0` desliga a IA
+das páginas públicas):
+
+```sh
+cd ~/NovoSeminovo && grep -q '^PUBLIC_AI_DAILY_BUDGET_BRL=' .env && sed -i 's/^PUBLIC_AI_DAILY_BUDGET_BRL=.*/PUBLIC_AI_DAILY_BUDGET_BRL=30/' .env || echo 'PUBLIC_AI_DAILY_BUDGET_BRL=30' >> .env; docker compose up -d api
+```
+
+A cotação do dólar usada na estimativa é `AI_USD_BRL` (padrão 6,00, de
+propósito acima da real, para a conta errar para mais). Para trocar (exemplo
+R$ 5,80):
+
+```sh
+cd ~/NovoSeminovo && grep -q '^AI_USD_BRL=' .env && sed -i 's/^AI_USD_BRL=.*/AI_USD_BRL=5.80/' .env || echo 'AI_USD_BRL=5.80' >> .env; docker compose up -d api
+```
+
 ## Cloudflare
 
 Preparado em 29/11/2026 (cópia em `entregas/cloudflare/passo-a-passo.md`, pasta fora do git).

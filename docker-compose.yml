@@ -44,6 +44,8 @@ services:
       # Agentes da operação (ver docs/agentes-ia.md)
       AGENT_DAILY_BUDGET_BRL: ${AGENT_DAILY_BUDGET_BRL:-15}
       AI_USD_BRL: ${AI_USD_BRL:-}
+      # Teto diário (R$, estimativa) da IA das páginas públicas; 0 desliga a IA pública
+      PUBLIC_AI_DAILY_BUDGET_BRL: ${PUBLIC_AI_DAILY_BUDGET_BRL:-20}
       OPERATIONS_DISABLED: ${OPERATIONS_DISABLED:-}
       OPS_AGENTS_DISABLED: ${OPS_AGENTS_DISABLED:-}
       OPS_MAX_MESSAGES_PER_DAY: ${OPS_MAX_MESSAGES_PER_DAY:-30}
